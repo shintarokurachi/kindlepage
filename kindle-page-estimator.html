@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kindle 紙ページ推定 — 引用ページ概算ツール</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@300;400;600;800&family=EB+Garamond:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --paper: #f4ede0;
+    --paper-deep: #ebe2d0;
+    --ink: #1a1612;
+    --ink-soft: #4a3f33;
+    --rule: #8a7a63;
+    --vermillion: #a8331f;
+    --vermillion-soft: rgba(168, 51, 31, 0.08);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: 'Noto Serif JP', 'EB Garamond', serif;
+    font-weight: 400;
+    line-height: 1.7;
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* subtle paper grain */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background-image:
+      radial-gradient(circle at 20% 30%, rgba(138,122,99,0.04) 0%, transparent 50%),
+      radial-gradient(circle at 80% 70%, rgba(168,51,31,0.03) 0%, transparent 50%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 640px;
+    margin: 0 auto;
+    padding: 40px 24px 80px;
+    position: relative;
+    z-index: 1;
+  }
+
+  header {
+    border-bottom: 1px solid var(--rule);
+    padding-bottom: 24px;
+    margin-bottom: 32px;
+  }
+
+  .eyebrow {
+    font-family: 'EB Garamond', serif;
+    font-style: italic;
+    font-size: 0.85rem;
+    color: var(--vermillion);
+    letter-spacing: 0.08em;
+    margin-bottom: 8px;
+  }
+
+  h1 {
+    font-family: 'Noto Serif JP', serif;
+    font-weight: 800;
+    font-size: 1.6rem;
+    letter-spacing: 0.02em;
+    line-height: 1.4;
+  }
+
+  .subtitle {
+    font-size: 0.9rem;
+    color: var(--ink-soft);
+    margin-top: 10px;
+    line-height: 1.6;
+  }
+
+  .section {
+    margin-bottom: 28px;
+  }
+
+  .section-label {
+    font-family: 'EB Garamond', serif;
+    font-style: italic;
+    font-size: 0.95rem;
+    color: var(--vermillion);
+    margin-bottom: 12px;
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+  }
+
+  .section-label::before {
+    content: '§';
+    font-style: normal;
+    font-weight: 500;
+  }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 14px;
+  }
+
+  label {
+    font-size: 0.82rem;
+    color: var(--ink-soft);
+    font-weight: 600;
+    letter-spacing: 0.02em;
+  }
+
+  input[type="text"], input[type="number"] {
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid var(--rule);
+    padding: 8px 2px;
+    font-family: 'Noto Serif JP', serif;
+    font-size: 1.05rem;
+    color: var(--ink);
+    width: 100%;
+    transition: border-color 0.2s;
+  }
+
+  input:focus {
+    outline: none;
+    border-bottom-color: var(--vermillion);
+  }
+
+  .row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+
+  .mode-toggle {
+    display: flex;
+    gap: 0;
+    margin-bottom: 16px;
+    border: 1px solid var(--rule);
+  }
+
+  .mode-toggle button {
+    flex: 1;
+    padding: 10px 12px;
+    background: transparent;
+    border: none;
+    font-family: 'Noto Serif JP', serif;
+    font-size: 0.88rem;
+    color: var(--ink-soft);
+    cursor: pointer;
+    transition: all 0.2s;
+    border-right: 1px solid var(--rule);
+  }
+
+  .mode-toggle button:last-child { border-right: none; }
+
+  .mode-toggle button.active {
+    background: var(--ink);
+    color: var(--paper);
+  }
+
+  button.fetch {
+    background: transparent;
+    border: 1px solid var(--ink);
+    color: var(--ink);
+    padding: 8px 16px;
+    font-family: 'Noto Serif JP', serif;
+    font-size: 0.85rem;
+    cursor: pointer;
+    margin-top: 6px;
+    transition: all 0.2s;
+    align-self: flex-start;
+  }
+
+  button.fetch:hover {
+    background: var(--ink);
+    color: var(--paper);
+  }
+
+  button.fetch:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .fetch-status {
+    font-size: 0.8rem;
+    color: var(--ink-soft);
+    font-style: italic;
+    margin-top: 6px;
+    min-height: 1.2em;
+  }
+
+  .fetch-status.error { color: var(--vermillion); }
+
+  .result {
+    margin-top: 36px;
+    padding: 28px 24px;
+    background: var(--paper-deep);
+    border-left: 3px solid var(--vermillion);
+    position: relative;
+  }
+
+  .result-label {
+    font-family: 'EB Garamond', serif;
+    font-style: italic;
+    font-size: 0.85rem;
+    color: var(--vermillion);
+    margin-bottom: 8px;
+    letter-spacing: 0.05em;
+  }
+
+  .result-main {
+    font-family: 'Noto Serif JP', serif;
+    font-weight: 300;
+    font-size: 2.8rem;
+    line-height: 1;
+    color: var(--ink);
+    margin-bottom: 4px;
+  }
+
+  .result-main .unit {
+    font-size: 1.1rem;
+    color: var(--ink-soft);
+    margin-left: 4px;
+  }
+
+  .result-range {
+    font-size: 0.9rem;
+    color: var(--ink-soft);
+    margin-bottom: 12px;
+  }
+
+  .result-cite {
+    font-family: 'EB Garamond', serif;
+    font-style: italic;
+    font-size: 0.95rem;
+    color: var(--ink);
+    padding-top: 12px;
+    border-top: 1px dashed var(--rule);
+    margin-top: 12px;
+  }
+
+  .result-cite .jp {
+    font-family: 'Noto Serif JP', serif;
+    font-style: normal;
+  }
+
+  .placeholder {
+    color: var(--ink-soft);
+    font-style: italic;
+    font-size: 0.9rem;
+  }
+
+  details {
+    margin-top: 24px;
+    font-size: 0.85rem;
+    color: var(--ink-soft);
+    border-top: 1px solid var(--rule);
+    padding-top: 16px;
+  }
+
+  summary {
+    cursor: pointer;
+    font-family: 'EB Garamond', serif;
+    font-style: italic;
+    color: var(--vermillion);
+    margin-bottom: 10px;
+  }
+
+  details p { margin-bottom: 8px; line-height: 1.6; }
+
+  footer {
+    margin-top: 48px;
+    padding-top: 16px;
+    border-top: 1px solid var(--rule);
+    font-family: 'EB Garamond', serif;
+    font-style: italic;
+    font-size: 0.8rem;
+    color: var(--ink-soft);
+    text-align: right;
+  }
+
+  .book-title {
+    font-size: 0.95rem;
+    color: var(--ink);
+    margin-top: 8px;
+    padding: 8px 12px;
+    background: var(--vermillion-soft);
+    border-left: 2px solid var(--vermillion);
+    font-weight: 600;
+  }
+
+  .book-title .author {
+    display: block;
+    font-weight: 400;
+    font-size: 0.82rem;
+    color: var(--ink-soft);
+    margin-top: 2px;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <header>
+    <div class="eyebrow">a small reckoning tool</div>
+    <h1>Kindle 紙ページ推定</h1>
+    <p class="subtitle">Kindle で読んだ箇所が、紙版でおおよそ何ページに当たるかを概算します。引用作業の手がかりに。</p>
+  </header>
+
+  <div class="section">
+    <div class="section-label">書籍</div>
+    <div class="field">
+      <label for="isbn">ISBN（13桁・ハイフンなし可）</label>
+      <input type="text" id="isbn" placeholder="例: 9784000000000" inputmode="numeric">
+      <button class="fetch" id="fetch-btn" type="button">openBD で総ページ数を取得</button>
+      <div class="fetch-status" id="fetch-status"></div>
+      <div class="book-title" id="book-title" style="display:none;"></div>
+    </div>
+    <div class="field">
+      <label for="total">紙版の総ページ数（手動入力・上書き可）</label>
+      <input type="number" id="total" placeholder="例: 320" min="1">
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-label">Kindle 上の位置</div>
+
+    <div class="mode-toggle">
+      <button type="button" class="active" data-mode="percent">パーセント（21% など）</button>
+      <button type="button" data-mode="fraction">ページ表示（76 / 263）</button>
+    </div>
+
+    <div id="percent-input">
+      <div class="field">
+        <label for="percent">画面右下の % 表示</label>
+        <input type="number" id="percent" placeholder="例: 21" min="0" max="100" step="0.1">
+      </div>
+    </div>
+
+    <div id="fraction-input" style="display:none;">
+      <div class="row">
+        <div class="field">
+          <label for="kpos">何ページ目か</label>
+          <input type="number" id="kpos" placeholder="76" min="1">
+        </div>
+        <div class="field">
+          <label for="ktotal">Kindle の総ページ</label>
+          <input type="number" id="ktotal" placeholder="263" min="1">
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="result" id="result">
+    <div class="result-label">estimated paper page</div>
+    <div class="result-main placeholder" id="page-out">— <span class="unit">ページ</span></div>
+    <div class="result-range" id="range-out"></div>
+    <div class="result-cite" id="cite-out" style="display:none;"></div>
+  </div>
+
+  <details>
+    <summary>精度について</summary>
+    <p>Kindle の % 表示は前付け（序文・目次）や巻末（注・索引・奥付）を含むことが多く、本文のみで計算する紙版ページとは厳密には一致しません。出力は ±5% の幅つきで、目安として使ってください。</p>
+    <p>章扉のような既知のアンカー（例: 「第3章は紙版 80 ページ、Kindle 25%」）が分かっている場合は、そのページを起点に手で補正するとより正確です。</p>
+    <p>ISBN 取得は <em>openBD</em> 経由。和書の収録は出版社により差があり、未登録の場合は手動入力で。</p>
+  </details>
+
+  <footer>
+    Shintaro Kurachi · ユング製作 · v0.1
+  </footer>
+</div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+
+  // --- Mode toggle ---
+  const toggleBtns = document.querySelectorAll('.mode-toggle button');
+  let mode = 'percent';
+  toggleBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      toggleBtns.forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      mode = btn.dataset.mode;
+      $('percent-input').style.display = mode === 'percent' ? 'block' : 'none';
+      $('fraction-input').style.display = mode === 'fraction' ? 'block' : 'none';
+      compute();
+    });
+  });
+
+  // --- ISBN fetch via openBD ---
+  $('fetch-btn').addEventListener('click', async () => {
+    const raw = $('isbn').value.replace(/[-\s]/g, '').trim();
+    const status = $('fetch-status');
+    const titleBox = $('book-title');
+    titleBox.style.display = 'none';
+    status.classList.remove('error');
+
+    if (!/^\d{13}$/.test(raw) && !/^\d{10}$/.test(raw)) {
+      status.textContent = 'ISBN は10桁または13桁の数字で入力してください。';
+      status.classList.add('error');
+      return;
+    }
+
+    status.textContent = '取得中…';
+    $('fetch-btn').disabled = true;
+
+    try {
+      const res = await fetch(`https://api.openbd.jp/v1/get?isbn=${raw}`);
+      const data = await res.json();
+      if (!data || !data[0]) {
+        status.textContent = 'openBD に登録がありません。手動で総ページ数を入力してください。';
+        status.classList.add('error');
+        return;
+      }
+      const rec = data[0];
+      const summary = rec.summary || {};
+      const onix = rec.onix || {};
+
+      // Title & author
+      const title = summary.title || '(タイトル不明)';
+      const author = summary.author || '';
+      titleBox.innerHTML = `${title}${author ? `<span class="author">${author}</span>` : ''}`;
+      titleBox.style.display = 'block';
+
+      // Page count: ONIX DescriptiveDetail.Extent[].ExtentValue
+      let pages = null;
+      try {
+        const extents = onix?.DescriptiveDetail?.Extent || [];
+        for (const e of extents) {
+          // ExtentType "11" = 本文ページ数 (Content Page Count)
+          if (e.ExtentType === '11' || e.ExtentType === '07' || e.ExtentType === '03') {
+            const v = parseInt(e.ExtentValue, 10);
+            if (!isNaN(v) && v > 0) { pages = v; break; }
+          }
+        }
+        // fallback: any extent
+        if (!pages) {
+          for (const e of extents) {
+            const v = parseInt(e.ExtentValue, 10);
+            if (!isNaN(v) && v > 0) { pages = v; break; }
+          }
+        }
+      } catch (e) { /* ignore */ }
+
+      if (pages) {
+        $('total').value = pages;
+        status.textContent = `総ページ数 ${pages} を取得しました。`;
+        compute();
+      } else {
+        status.textContent = '書誌は見つかりましたが、ページ数情報がありません。手動で入力してください。';
+        status.classList.add('error');
+      }
+    } catch (err) {
+      status.textContent = '取得に失敗しました。ネットワークを確認してください。';
+      status.classList.add('error');
+    } finally {
+      $('fetch-btn').disabled = false;
+    }
+  });
+
+  // --- Compute estimate ---
+  function compute() {
+    const total = parseFloat($('total').value);
+    if (!total || total <= 0) {
+      reset();
+      return;
+    }
+
+    let ratio = null;
+    if (mode === 'percent') {
+      const p = parseFloat($('percent').value);
+      if (isNaN(p) || p < 0 || p > 100) { reset(); return; }
+      ratio = p / 100;
+    } else {
+      const kp = parseFloat($('kpos').value);
+      const kt = parseFloat($('ktotal').value);
+      if (!kp || !kt || kp < 1 || kt < 1 || kp > kt) { reset(); return; }
+      ratio = kp / kt;
+    }
+
+    const center = Math.round(ratio * total);
+    const margin = Math.max(3, Math.round(total * 0.05)); // ±5%, 最低 ±3
+    const lo = Math.max(1, center - margin);
+    const hi = Math.min(total, center + margin);
+
+    const out = $('page-out');
+    out.classList.remove('placeholder');
+    out.innerHTML = `${center}<span class="unit">ページ</span>`;
+
+    $('range-out').textContent = `推定範囲: ${lo} – ${hi} ページ（紙版 ${total} ページ中、約 ${(ratio*100).toFixed(1)}% 位置）`;
+
+    const cite = $('cite-out');
+    cite.style.display = 'block';
+    cite.innerHTML = `<span class="jp">引用脚注の目安</span>: pp. ${lo}–${hi}（推定）`;
+  }
+
+  function reset() {
+    const out = $('page-out');
+    out.classList.add('placeholder');
+    out.innerHTML = `— <span class="unit">ページ</span>`;
+    $('range-out').textContent = '';
+    $('cite-out').style.display = 'none';
+  }
+
+  ['total', 'percent', 'kpos', 'ktotal'].forEach(id => {
+    $(id).addEventListener('input', compute);
+  });
+})();
+</script>
+</body>
+</html>
